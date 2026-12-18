@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entrena · Gimenells & Raimat</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:0;background:#f4f6f8;color:#222}
+  header{background:#e85d04;color:#fff;padding:14px 20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+  header h1{margin:0;font-size:1.3em}
+  main{max-width:1000px;margin:auto;padding:16px}
+  section{background:#fff;border-radius:10px;padding:16px;margin-bottom:16px;box-shadow:0 1px 4px #0001}
+  h2{margin-top:0;color:#e85d04}
+  input,select,textarea{padding:8px;border:1px solid #ccc;border-radius:6px;font:inherit;width:100%;box-sizing:border-box}
+  textarea{min-height:70px}
+  button{background:#e85d04;color:#fff;border:0;border-radius:6px;padding:8px 14px;cursor:pointer;font:inherit}
+  button.sec{background:#555}
+  button.del{background:#c0392b;padding:4px 10px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+  .ses{border:1px solid #eee;border-radius:8px;padding:10px;margin:8px 0}
+  .tag{display:inline-block;background:#ffe8d6;border-radius:4px;padding:2px 6px;font-size:.8em}
+  table{width:100%;border-collapse:collapse;margin-bottom:20px}
+  th,td{border:1px solid #ddd;padding:6px;text-align:left;vertical-align:top;font-size:.9em}
+  th{background:#ffe8d6}
+  .ex{color:#555;font-size:.85em;white-space:pre-line;margin-top:4px}
+  .monitor-only{}
+  body.alumna .monitor-only{display:none!important}
+  @media print{header,.noprint,section.monitor-only{display:none!important}section{box-shadow:none}}
+</style>
+</head>
+<body class="alumna">
+<header>
+  <h1>🏋️ Entrena · Gimenells & Raimat</h1>
+  <div class="noprint">
+    <button id="modeBtn" class="sec" onclick="toggleMode()">🔒 Mode monitora</button>
+  </div>
+</header>
+<main>
+
+<section class="monitor-only">
+  <h2>⚙️ Configuració</h2>
+  <div class="grid">
+    <label>Inici<input type="date" id="start"></label>
+    <label>Final<input type="date" id="end"></label>
+    <label>Gimenells dia 1<select id="g1"></select></label>
+    <label>Gimenells dia 2<select id="g2"></select></label>
+    <label>Raimat dia 1<select id="r1"></select></label>
+    <label>Raimat dia 2<select id="r2"></select></label>
+    <label>Dies festius (dd/mm/aaaa, separats per comes)<input id="holidays" placeholder="25/12/2026, 01/01/2027"></label>
+    <label>Canviar PIN<input type="password" id="newPin" placeholder="nou PIN"></label>
+  </div>
+  <p><button onclick="saveConfig()">Desa configuració</button></p>
+</section>
+
+<section class="monitor-only">
+  <h2>➕ Nova sessió</h2>
+  <input type="hidden" id="editId">
+  <div class="grid">
+    <label>Títol<input id="title"></label>
+    <label>Lloc<select id="place">
+      <option value="ambdos">Tots dos</option>
+      <option value="Gimenells">Gimenells</option>
+      <option value="Raimat">Raimat</option>
+    </select></label>
+  </div>
+  <label>Material que han de portar<input id="material" placeholder="Esterilla, tovallola, aigua..."></label>
+  <label>Exercicis (només els veus tu)<textarea id="exercises" placeholder="Escalfament...&#10;Bloc 1: 4x12 sentadilles..."></textarea></label>
+  <p><button onclick="saveSession()">Desa sessió</button>
+     <button class="sec" onclick="clearForm()">Neteja</button></p>
+  <h3>Sessions desades</h3>
+  <div id="list"></div>
+</section>
+
+<section>
+  <h2>📅 Calendari</h2>
+  <p class="noprint">
+    <button class="monitor-only" onclick="generate()">⚡ Genera calendari</button>
+    <button class="sec" onclick="printPart()">🖨️ Imprimeix / PDF per participants</button>
+    <select id="filter" onchange="renderCal()" style="width:auto">
+      <option value="">Tots els llocs</option>
+      <option>Gimenells</option><option>Raimat</option>
+    </select>
+  </p>
+  <div id="cal"><p>Encara no hi ha calendari generat.</p></div>
+</section>
+
+<section class="monitor-only noprint">
+  <h2>💾 Còpia de seguretat</h2>
+  <button class="sec" onclick="exportData()">Exporta</button>
+  <input type="file" id="imp" accept=".json" onchange="importData(event)" style="width:auto">
+</section>
+</main>
+
+<script>
+const DAYS=['Diumenge','Dilluns','Dimarts','Dimecres','Dijous','Divendres','Dissabte'];
+let db=JSON.parse(localStorage.getItem('entrenaDB')||'null')||{
+  pin:'1234',sessions:[],calendar:[],
+  config:{start:'',end:'',g1:1,g2:3,r1:2,r2:4,holidays:''}
+};
+const save=()=>localStorage.setItem('entrenaDB',JSON.stringify(db));
+const $=id=>document.getElementById(id);
+const esc=s=>(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+['g1','g2','r1','r2'].forEach(k=>{
+  $(k).innerHTML=DAYS.map((d,i)=>`<option value="${i}">${d}</option>`).join('');
+});
+function loadConfig(){const c=db.config;
+  $('start').value=c.start;$('end').value=c.end;$('holidays').value=c.holidays;
+  ['g1','g2','r1','r2'].forEach(k=>$(k).value=c[k]);}
+function saveConfig(){
+  db.config={start:$('start').value,end:$('end').value,holidays:$('holidays').value,
+    g1:+$('g1').value,g2:+$('g2').value,r1:+$('r1').value,r2:+$('r2').value};
+  if($('newPin').value){db.pin=$('newPin').value;$('newPin').value='';}
+  save();alert('Configuració desada');}
+
+function toggleMode(){
+  if(document.body.classList.contains('alumna')){
+    if(prompt('PIN de monitora:')!==db.pin) return alert('PIN incorrecte');
+    document.body.classList.remove('alumna');$('modeBtn').textContent='👀 Vista participants';
+  } else {document.body.classList.add('alumna');$('modeBtn').textContent='🔒 Mode monitora';}
+  renderCal();}
+
+function saveSession(){
+  const s={id:$('editId').value||Date.now().toString(),title:$('title').value.trim(),
+    place:$('place').value,material:$('material').value.trim(),exercises:$('exercises').value};
+  if(!s.title) return alert('Posa un títol');
+  const i=db.sessions.findIndex(x=>x.id===s.id);
+  i>=0?db.sessions[i]=s:db.sessions.push(s);
+  db.calendar.forEach(c=>{if(c.sid===s.id){c.title=s.title;c.material=s.material;}});
+  save();clearForm();renderList();renderCal();}
+function clearForm(){['editId','title','material','exercises'].forEach(k=>$(k).value='');$('place').value='ambdos';}
+function editS(id){const s=db.sessions.find(x=>x.id===id);
+  $('editId').value=s.id;$('title').value=s.title;$('place').value=s.place;
+  $('material').value=s.material;$('exercises').value=s.exercises;scrollTo(0,0);}
+function delS(id){if(!confirm('Esborrar la sessió?'))return;
+  db.sessions=db.sessions.filter(x=>x.id!==id);save();renderList();}
+function renderList(){
+  $('list').innerHTML=db.sessions.map((s,i)=>`<div class="ses">
+    <b>${i+1}. ${esc(s.title)}</b> <span class="tag">${s.place==='ambdos'?'Tots dos':s.place}</span><br>
+    🎒 ${esc(s.material)||'—'}<div class="ex">${esc(s.exercises)}</div>
+    <button class="sec" onclick="editS('${s.id}')">Edita</button>
+    <button class="del" onclick="delS('${s.id}')">Esborra</button></div>`).join('')||'<p>Cap sessió encara.</p>';}
+
+function parseHol(){return db.config.holidays.split(',').map(x=>x.trim()).filter(Boolean).map(x=>{
+  const[d,m,y]=x.split('/');return `${y}-${m.padStart(2,'0')}-${d.padStart(2,'0')}`;});}
+function iso(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+
+function generate(){
+  const c=db.config;
+  if(!c.start||!c.end) return alert('Desa primer les dates d\'inici i final');
+  const hol=parseHol(),out=[];
+  const plan={Gimenells:[c.g1,c.g2],Raimat:[c.r1,c.r2]};
+  for(const place in plan){
+    const pool=db.sessions.filter(s=>s.place==='ambdos'||s.place===place);
+    if(!pool.length) continue;
+    let k=0;
+    for(let d=new Date(c.start+'T12:00');d<=new Date(c.end+'T12:00');d.setDate(d.getDate()+1)){
+      if(!plan[place].includes(d.getDay())||hol.includes(iso(d))) continue;
+      const s=pool[k++%pool.length];
+      out.push({date:iso(d),place,sid:s.id,title:s.title,material:s.material});
+    }}
+  db.calendar=out.sort((a,b)=>a.date.localeCompare(b.date)||a.place.localeCompare(b.place));
+  save();renderCal();}
+
+function renderCal(){
+  const f=$('filter').value,monitor=!document.body.classList.contains('alumna');
+  const rows=db.calendar.filter(c=>!f||c.place===f);
+  if(!rows.length){$('cal').innerHTML='<p>Encara no hi ha calendari generat.</p>';return;}
+  const months={};
+  rows.forEach(r=>{const d=new Date(r.date+'T12:00');
+    const m=d.toLocaleDateString('ca-ES',{month:'long',year:'numeric'});(months[m]=months[m]||[]).push(r);});
+  $('cal').innerHTML=Object.entries(months).map(([m,rs])=>`<h3 style="text-transform:capitalize">${m}</h3>
+   <table><tr><th>Data</th><th>Lloc</th><th>Sessió</th><th>Material</th></tr>
+   ${rs.map(r=>{const d=new Date(r.date+'T12:00');const s=db.sessions.find(x=>x.id===r.sid);
+     return `<tr><td>${DAYS[d.getDay()]} ${d.toLocaleDateString('ca-ES')}</td><td>${r.place}</td>
+     <td><b>${esc(r.title)}</b>${monitor&&s?`<div class="ex">${esc(s.exercises)}</div>`:''}</td>
+     <td>🎒 ${esc(r.material)||'—'}</td></tr>`}).join('')}</table>`).join('');}
+
+function printPart(){const was=document.body.classList.contains('alumna');
+  document.body.classList.add('alumna');renderCal();window.print();
+  if(!was){document.body.classList.remove('alumna');renderCal();}}
+
+function exportData(){const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));
+  a.download='entrena-copia.json';a.click();}
+function importData(e){const r=new FileReader();
+  r.onload=()=>{db=JSON.parse(r.result);save();loadConfig();renderList();renderCal();alert('Dades importades');};
+  r.readAsText(e.target.files[0]);}
+
+loadConfig();renderList();renderCal();
+</script>
+</body>
+</html>
